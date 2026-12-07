@@ -16,11 +16,9 @@
 package io.netty.handler.codec.compression;
 
 import com.code_intelligence.jazzer.api.FuzzedDataProvider;
-import io.micronaut.fuzzing.sanitizer.ByteBufArraySanitizer;
 import io.netty.buffer.ByteBufAllocator;
 
 import java.nio.charset.StandardCharsets;
-import java.util.zip.Inflater;
 
 /**
  * Fuzzed configuration shared by the {@link JdkZlibDecompressor} fuzz targets.
@@ -64,34 +62,5 @@ record JdkZlibFuzzConfig(ZlibWrapper wrapper, boolean decompressConcatenated, bo
             return new JdkZlibDecoder(DICTIONARY, maxAllocation);
         }
         return new JdkZlibDecoder(wrapper, decompressConcatenated, maxAllocation);
-    }
-
-    /**
-     * Whether the given exception is thrown by {@link Inflater#setDictionary} when the dictionary ID in the zlib header
-     * does not match the configured dictionary. Both decoders pass that exception through instead of wrapping it in a
-     * {@link DecompressionException}.
-     *
-     * @param exception The exception
-     * @param caller    The decoder class that called {@link Inflater#setDictionary}
-     * @return {@code true} if this is the dictionary mismatch exception
-     */
-    static boolean isDictionaryMismatch(Throwable exception, Class<?> caller) {
-        if (!(exception instanceof IllegalArgumentException) || exception.getCause() != null) {
-            return false;
-        }
-        StackTraceElement[] trace = exception.getStackTrace();
-        int i = 0;
-        while (i < trace.length && trace[i].getClassName().equals(Inflater.class.getName())
-            && trace[i].getMethodName().equals("setDictionary")) {
-            i++;
-        }
-        if (i == 0) {
-            return false;
-        }
-        if (i < trace.length && trace[i].getClassName().equals(ByteBufArraySanitizer.class.getName())
-            && trace[i].getMethodName().equals("inflaterSetDictionary")) {
-            i++;
-        }
-        return i < trace.length && trace[i].getClassName().equals(caller.getName());
     }
 }

@@ -69,56 +69,10 @@ public class CleartextHttp2ServerUpgradeHandlerFuzzer extends HandlerFuzzerBase 
             || e instanceof Http2FrameStreamException
             || e instanceof PrematureChannelClosureException
             || e instanceof ClosedChannelException
-            || (e instanceof DecoderException && e.getCause() instanceof Http2Exception)
-            || isInvalidUpgradeRequestTrailer(e)
-            || isInvalidUpgradeRequestCookie(e)) {
+            || (e instanceof DecoderException && e.getCause() instanceof Http2Exception)) {
             return;
         }
         super.onException(e);
-    }
-
-    /**
-     * The trailers of the upgrade request can not always be converted to HTTP/2 headers (e.g. a {@code te} trailer
-     * that is not valid CSV). {@code InboundHttpToHttp2Adapter.handle} turns this into a stream error for the
-     * headers, but not yet for the trailers. Fixed by
-     * <a href="https://github.com/netty/netty/pull/18258">netty#18258</a>.
-     */
-    private static boolean isInvalidUpgradeRequestTrailer(Exception e) {
-        return e instanceof IllegalArgumentException && isThrownByUpgradeRequestConversion(e);
-    }
-
-    /**
-     * {@code HttpConversionUtil.splitValidCookieHeader} wraps the {@link IllegalArgumentException} for a cookie
-     * part that fails the HTTP/2 header validation (e.g. {@code cookie: a=b;  c=d}) in an
-     * {@link IllegalStateException}. Fixed by <a href="https://github.com/netty/netty/pull/18258">netty#18258</a>.
-     */
-    private static boolean isInvalidUpgradeRequestCookie(Exception e) {
-        if (!(e instanceof IllegalStateException) || !(e.getCause() instanceof IllegalArgumentException)) {
-            return false;
-        }
-        StackTraceElement[] trace = e.getStackTrace();
-        return trace.length > 0
-            && trace[0].getClassName().equals(HttpConversionUtil.class.getName())
-            && trace[0].getMethodName().equals("splitValidCookieHeader")
-            && isThrownByUpgradeRequestConversion(e);
-    }
-
-    /**
-     * Whether the exception is thrown by {@code HttpConversionUtil.toHttp2Headers} called from
-     * {@code InboundHttpToHttp2Adapter.handle}. The {@code toHttp2Headers} overloads call each other, so the
-     * call from {@code handle} is not necessarily the first {@code toHttp2Headers} frame.
-     */
-    private static boolean isThrownByUpgradeRequestConversion(Exception e) {
-        StackTraceElement[] trace = e.getStackTrace();
-        for (int i = 0; i < trace.length - 1; i++) {
-            if (trace[i].getClassName().equals(HttpConversionUtil.class.getName())
-                && trace[i].getMethodName().equals("toHttp2Headers")
-                && trace[i + 1].getClassName().equals(InboundHttpToHttp2Adapter.class.getName())
-                && trace[i + 1].getMethodName().equals("handle")) {
-                return true;
-            }
-        }
-        return false;
     }
 
     public static void fuzzerTestOneInput(FuzzedDataProvider fuzzedDataProvider) throws Exception {

@@ -16,7 +16,6 @@
 package io.netty.handler.codec.compression;
 
 import com.code_intelligence.jazzer.api.CannedFuzzedDataProvider;
-import io.netty.handler.codec.DecoderException;
 import org.junit.jupiter.api.Test;
 
 import java.io.ByteArrayOutputStream;
@@ -24,7 +23,6 @@ import java.util.List;
 
 import static io.micronaut.fuzzing.EmbeddedChannelFuzzerBase.SEPARATOR;
 import static java.nio.charset.StandardCharsets.UTF_8;
-import static org.junit.jupiter.api.Assertions.assertThrows;
 
 class Bzip2DecoderFuzzerTest {
     private static final byte[] PLAIN = "hello hello hello world, this is some text to compress. hello world!"
@@ -54,13 +52,15 @@ class Bzip2DecoderFuzzerTest {
 
     @Test
     void decodingAfterError() {
-        // on Netty versions without https://github.com/netty/netty/pull/18259 this hits the known bug filter
+        // before netty/netty#18259, Bzip2HuffmanStageDecoder.nextSymbol threw an ArrayIndexOutOfBoundsException when
+        // the decoder continued after the error
         fuzz(Bzip2DecompressorComparisonFuzzerTest.tooFewSelectors());
     }
 
     @Test
     void inverseBwtAfterError() {
-        // on Netty versions without https://github.com/netty/netty/pull/18259 this hits the known bug filter
+        // before netty/netty#18259, Bzip2BlockDecompressor.initialiseInverseBWT threw an
+        // ArrayIndexOutOfBoundsException when the decoder continued after the error
         fuzz(Bzip2DecompressorComparisonFuzzerTest.endOfBlockAfterError());
     }
 
@@ -70,15 +70,6 @@ class Bzip2DecoderFuzzerTest {
         byte[] compressed = Bzip2DecompressorComparisonFuzzerTest.compress(PLAIN);
         fuzzer.test(CannedFuzzedDataProvider.create(List.of(compressed)));
         fuzzer.test(CannedFuzzedDataProvider.create(List.of(compressed)));
-    }
-
-    @Test
-    void unrelatedExceptionsAreReported() {
-        Bzip2DecoderFuzzer fuzzer = new Bzip2DecoderFuzzer();
-        assertThrows(DecoderException.class,
-            () -> fuzzer.onException(new DecoderException(new ArrayIndexOutOfBoundsException())));
-        assertThrows(DecoderException.class,
-            () -> fuzzer.onException(new DecoderException(new IndexOutOfBoundsException())));
     }
 
     private static void fuzz(byte[] input) {

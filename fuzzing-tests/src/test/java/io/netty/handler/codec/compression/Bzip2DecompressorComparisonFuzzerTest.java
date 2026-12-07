@@ -18,7 +18,6 @@ package io.netty.handler.codec.compression;
 import com.code_intelligence.jazzer.api.CannedFuzzedDataProvider;
 import io.netty.buffer.ByteBuf;
 import io.netty.channel.embedded.EmbeddedChannel;
-import io.netty.handler.codec.DecoderException;
 import org.junit.jupiter.api.Test;
 
 import java.io.ByteArrayOutputStream;
@@ -27,6 +26,7 @@ import java.util.List;
 
 import static io.micronaut.fuzzing.EmbeddedChannelFuzzerBase.SEPARATOR;
 import static java.nio.charset.StandardCharsets.UTF_8;
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
@@ -66,37 +66,56 @@ class Bzip2DecompressorComparisonFuzzerTest {
         for (int length : new int[] {0, -1, 24, 27, 31}) {
             byte[] input = huffmanStream(length);
             fuzz(1024, input);
-            EmbeddedChannel channel = new EmbeddedChannel(new Bzip2Decoder());
-            assertThrows(DecompressionException.class,
-                () -> channel.writeInbound(channel.alloc().buffer().writeBytes(input)));
-            try {
-                channel.finishAndReleaseAll();
-            } catch (DecompressionException e) {
-                // the decoder continues after the error when the channel is closed, see netty/netty#18259
-            }
+            assertLegacyDecoderStopsAfterError(input);
         }
         fuzz(1024, huffmanStream(23));
     }
 
     @Test
     void decodingAfterError() {
-        // on Netty versions without https://github.com/netty/netty/pull/18259 this hits the known bug filter
+        // before netty/netty#18259, Bzip2HuffmanStageDecoder.nextSymbol threw an ArrayIndexOutOfBoundsException when
+        // the decoder continued after the error
         fuzz(1024, tooFewSelectors());
+        assertLegacyDecoderStopsAfterError(tooFewSelectors());
     }
 
     @Test
     void inverseBwtAfterError() {
-        // on Netty versions without https://github.com/netty/netty/pull/18259 this hits the known bug filter
+        // before netty/netty#18259, Bzip2BlockDecompressor.initialiseInverseBWT threw an
+        // ArrayIndexOutOfBoundsException when the decoder continued after the error
         fuzz(1024, endOfBlockAfterError());
+        assertLegacyDecoderStopsAfterError(endOfBlockAfterError());
     }
 
-    @Test
-    void unrelatedExceptionsAreNotIgnored() {
-        Bzip2DecompressorComparisonFuzzer fuzzer = new Bzip2DecompressorComparisonFuzzer();
-        assertFalse(fuzzer.isExpectedLegacyException(new DecoderException(new ArrayIndexOutOfBoundsException())));
-        assertFalse(fuzzer.isExpectedLegacyException(new DecoderException(new IllegalStateException())));
-        assertFalse(Bzip2DecompressorComparisonFuzzer.isNextSymbolAfterError(new ArrayIndexOutOfBoundsException()));
-        assertFalse(Bzip2DecompressorComparisonFuzzer.isNextSymbolAfterError(new IndexOutOfBoundsException()));
+    /**
+     * Check that the legacy decoder rejects the input, and ignores further input and the end of the input after the
+     * error instead of continuing from its inconsistent state.
+     */
+    static void assertLegacyDecoderStopsAfterError(byte[] input) {
+        BufferCheckingBzip2Decoder decoder = new BufferCheckingBzip2Decoder();
+        EmbeddedChannel channel = new EmbeddedChannel(decoder);
+        try {
+            assertThrows(DecompressionException.class,
+                () -> channel.writeInbound(channel.alloc().buffer().writeBytes(input)));
+            assertFalse(channel.writeInbound(channel.alloc().buffer().writeBytes(input)));
+            // the decoder discards the input instead of keeping it in the cumulation
+            assertEquals(0, decoder.bufferedBytes());
+            assertFalse(channel.finishAndReleaseAll());
+        } finally {
+            if (channel.isOpen()) {
+                try {
+                    channel.finishAndReleaseAll();
+                } catch (Exception e) {
+                    // keep the original failure
+                }
+            }
+        }
+    }
+
+    private static final class BufferCheckingBzip2Decoder extends Bzip2Decoder {
+        int bufferedBytes() {
+            return actualReadableBytes();
+        }
     }
 
     /**

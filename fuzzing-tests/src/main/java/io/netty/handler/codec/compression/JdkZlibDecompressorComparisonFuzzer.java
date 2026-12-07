@@ -21,7 +21,6 @@ import io.micronaut.fuzzing.FuzzTarget;
 import io.micronaut.fuzzing.runner.LocalJazzerRunner;
 import io.netty.buffer.ByteBufAllocator;
 import io.netty.channel.embedded.EmbeddedChannel;
-import io.netty.handler.codec.DecoderException;
 
 /**
  * Compares the legacy JDK zlib decoder with the direct decompressor API.
@@ -47,21 +46,6 @@ public final class JdkZlibDecompressorComparisonFuzzer extends AbstractDecompres
     @Override
     protected Decompressor newDecompressor(int size, ByteBufAllocator allocator) {
         return config.newDecompressor(size, allocator);
-    }
-
-    @Override
-    protected boolean isExpectedException(RuntimeException exception) {
-        // Netty bug: an unexpected preset dictionary ID is not reported as DecompressionException.
-        // Fixed by https://github.com/netty/netty/pull/17838; remove this once it is released.
-        return JdkZlibFuzzConfig.isDictionaryMismatch(exception, JdkZlibDecompressor.class);
-    }
-
-    @Override
-    protected boolean isExpectedLegacyException(Exception exception) {
-        // Netty bug: an unexpected preset dictionary ID is not reported as DecompressionException.
-        // Fixed by https://github.com/netty/netty/pull/17838; remove this once it is released.
-        return super.isExpectedLegacyException(exception) || (exception instanceof DecoderException
-            && JdkZlibFuzzConfig.isDictionaryMismatch(exception.getCause(), JdkZlibDecoder.class));
     }
 
     public static void fuzzerTestOneInput(FuzzedDataProvider data) {

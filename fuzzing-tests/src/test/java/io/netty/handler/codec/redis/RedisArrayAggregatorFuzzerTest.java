@@ -94,7 +94,9 @@ class RedisArrayAggregatorFuzzerTest {
     }
 
     @Test
-    void ignoresKnownLineFeedWithoutCarriageReturnBug() {
+    void lineFeedWithoutCarriageReturn() {
+        // before netty/netty#17793, RedisDecoder.readLine threw an IllegalArgumentException for a line that starts
+        // with LF
         RedisArrayAggregatorFuzzer fuzzer = run(100, 10, false, "*2\r\n+\nab");
         assertEquals(List.of("decoder", "premature closure"), fuzzer.ignoredExceptions);
     }
