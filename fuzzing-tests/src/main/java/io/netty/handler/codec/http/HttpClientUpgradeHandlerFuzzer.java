@@ -25,6 +25,7 @@ import io.netty.channel.embedded.EmbeddedChannel;
 import io.netty.handler.HandlerFuzzerBase;
 import io.netty.handler.codec.http2.DefaultHttp2HeadersDecoder;
 import io.netty.handler.codec.http2.Http2ClientUpgradeCodec;
+import io.netty.handler.codec.http2.Http2Error;
 import io.netty.handler.codec.http2.Http2Exception;
 import io.netty.handler.codec.http2.Http2FrameCodecBuilder;
 import io.netty.handler.codec.http2.Http2FrameStreamException;
@@ -49,6 +50,14 @@ public class HttpClientUpgradeHandlerFuzzer extends HandlerFuzzerBase {
         HTTP2_PACKAGE + "DefaultHttp2HeadersDecoder#decodeHeaders",
         HTTP2_PACKAGE + "HpackDecoder$Http2HeadersSink#appendToHeaderList"
     );
+
+    /**
+     * The method (as {@code class#method}) that converts an {@link IllegalArgumentException} from
+     * {@link HttpUtil#normalizeAndGetContentLength} into a stream error. See
+     * {@link #isWrappedValidationError(Throwable, Throwable)}.
+     */
+    private static final String CONTENT_LENGTH_WRAPPING_SITE =
+        HTTP2_PACKAGE + "DefaultHttp2ConnectionDecoder$FrameReadListener#onHeadersRead";
 
     @Override
     protected EmbeddedChannel setUp() {
@@ -141,15 +150,63 @@ public class HttpClientUpgradeHandlerFuzzer extends HandlerFuzzerBase {
      *     {@code io.netty.buffer} or {@code io.netty.util} is a bug.</li>
      *     <li>The {@link Http2Exception} was created by one of the methods listed above.</li>
      * </ul>
+     *
+     * <p>Separately, {@code DefaultHttp2ConnectionDecoder.FrameReadListener.onHeadersRead}
+     * converts an {@link IllegalArgumentException} from
+     * {@link HttpUtil#normalizeAndGetContentLength} into a PROTOCOL_ERROR stream error, when the
+     * content-length header has multiple differing values or a value that is not a number
+     * (RFC 9113 section 8.1.1). Such an {@link Http2Exception} is accepted only if it is a
+     * {@link Http2Exception.StreamException} with PROTOCOL_ERROR created by that method, and its
+     * cause is exactly an {@link IllegalArgumentException} that was thrown by
+     * {@link HttpUtil#normalizeAndGetContentLength} itself, with either no cause or a
+     * {@link NumberFormatException} from {@link Long#parseLong(String)} called directly by that
+     * method. {@code onPushPromiseRead} wraps the same exception, but {@code Http2FrameCodec}
+     * logs a warning for the stream error on the promised stream, which fails the input anyway.
      */
     private static boolean isWrappedValidationError(Throwable http2Exception, Throwable cause) {
-        StackTraceElement[] causeTrace = cause.getStackTrace();
-        return cause.getClass() == IllegalArgumentException.class
-            && cause.getCause() == null
-            && causeTrace.length > 0
-            && isHttp2CodecClass(causeTrace[0].getClassName())
-            && firstFrameOutside(http2Exception, Http2Exception.class.getName()) instanceof StackTraceElement e
-            && VALIDATION_WRAPPING_SITES.contains(e.getClassName() + '#' + e.getMethodName());
+        if (cause.getClass() != IllegalArgumentException.class
+            || cause.getStackTrace().length == 0
+            || !(firstFrameOutside(http2Exception, Http2Exception.class.getName()) instanceof StackTraceElement e)) {
+            return false;
+        }
+        String site = e.getClassName() + '#' + e.getMethodName();
+        if (VALIDATION_WRAPPING_SITES.contains(site)) {
+            return cause.getCause() == null
+                && isHttp2CodecClass(cause.getStackTrace()[0].getClassName());
+        }
+        if (site.equals(CONTENT_LENGTH_WRAPPING_SITE)) {
+            return http2Exception instanceof Http2Exception.StreamException streamException
+                && streamException.error() == Http2Error.PROTOCOL_ERROR
+                && isNormalizeAndGetContentLength(cause.getStackTrace()[0])
+                && (cause.getCause() == null || isContentLengthParseError(cause.getCause()));
+        }
+        return false;
+    }
+
+    /**
+     * Whether the cause is the {@link NumberFormatException} that {@link Long#parseLong(String)}
+     * throws when {@link HttpUtil#normalizeAndGetContentLength} calls it.
+     */
+    private static boolean isContentLengthParseError(Throwable cause) {
+        if (cause.getClass() != NumberFormatException.class || cause.getCause() != null) {
+            return false;
+        }
+        StackTraceElement[] trace = cause.getStackTrace();
+        int i = 0;
+        while (i < trace.length && trace[i].getClassName().equals(NumberFormatException.class.getName())) {
+            i++;
+        }
+        int parseLongStart = i;
+        while (i < trace.length && trace[i].getClassName().equals(Long.class.getName())
+            && trace[i].getMethodName().equals("parseLong")) {
+            i++;
+        }
+        return i > parseLongStart && i < trace.length && isNormalizeAndGetContentLength(trace[i]);
+    }
+
+    private static boolean isNormalizeAndGetContentLength(StackTraceElement e) {
+        return e.getClassName().equals(HttpUtil.class.getName())
+            && e.getMethodName().equals("normalizeAndGetContentLength");
     }
 
     private static boolean isHttp2CodecClass(String className) {
