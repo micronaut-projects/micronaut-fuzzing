@@ -779,7 +779,9 @@ public final class HttpRequestEncoderFuzzer {
 
     /**
      * The lenient version format that {@link HttpVersion#valueOf(String)} accepts: {@code protocol/major.minor}, case
-     * insensitive, with a protocol name without whitespace or control chars, and decimal version numbers.
+     * insensitive, with a protocol name without whitespace or control chars, and decimal version numbers that fit in
+     * an int. Leading zeros are allowed, so the value counts, not the number of digits. Netty rejects larger numbers
+     * since 4.2.20.Final (https://github.com/netty/netty/pull/17836); older versions let them overflow.
      */
     private static boolean isLenientVersion(String text) {
         String upper = text.toUpperCase(Locale.US);
@@ -794,9 +796,25 @@ public final class HttpRequestEncoderFuzzer {
                 return false;
             }
         }
-        for (int i = slash + 1; i < upper.length(); i++) {
-            char c = upper.charAt(i);
-            if (i != dot && (c < '0' || c > '9')) {
+        return isIntNumber(upper, slash + 1, dot) && isIntNumber(upper, dot + 1, upper.length());
+    }
+
+    /**
+     * Whether the text between {@code start} and {@code end} is a non-empty decimal number of at most
+     * {@link Integer#MAX_VALUE}.
+     */
+    private static boolean isIntNumber(String text, int start, int end) {
+        if (start >= end) {
+            return false;
+        }
+        long value = 0;
+        for (int i = start; i < end; i++) {
+            char c = text.charAt(i);
+            if (c < '0' || c > '9') {
+                return false;
+            }
+            value = value * 10 + (c - '0');
+            if (value > Integer.MAX_VALUE) {
                 return false;
             }
         }

@@ -116,6 +116,28 @@ class HttpRequestEncoderFuzzerTest {
     }
 
     @Test
+    void versionNumberRange() {
+        // leading zeros don't count towards the int range
+        assertEquals("H/1.1", HttpVersion.valueOf("H/1.00000000001").text());
+        run(
+            1,
+            new Request(CUSTOM_VERSION, "GET", "/").version("H/1.00000000001").full(""),
+            new Request(CUSTOM_VERSION, "GET", "/").version("H/2147483647.0").full(""),
+            new Request(CUSTOM_VERSION, "GET", "/").version("H/0.2147483647").full(""),
+            // encoded as HTTP/1.1, so the decoder accepts it
+            new Request(CUSTOM_VERSION, "GET", "/").version("HTTP/1.000000001").full("")
+        );
+        run(
+            0,
+            new Request(CUSTOM_VERSION, "GET", "/").version("H/2.8106198003").full(""),
+            new Request(CUSTOM_VERSION, "GET", "/").version("H/2147483648.0").full(""),
+            new Request(CUSTOM_VERSION, "GET", "/").version("H/0.2147483648").full(""),
+            // wraps around to 1 with int arithmetic
+            new Request(CUSTOM_VERSION, "GET", "/").version("H/4294967297.0").full("")
+        );
+    }
+
+    @Test
     void validatedHeaderBytes() {
         run(
             2,
