@@ -187,8 +187,9 @@ public final class HttpResponseEncoderFuzzer {
     }
 
     /**
-     * Whether the decoder reads the reason phrase back unchanged: it trims surrounding whitespace, and the
-     * {@link HttpResponseStatus} constructor encodes the phrase as US-ASCII.
+     * Whether the decoder reads the reason phrase back unchanged: it trims surrounding whitespace, and
+     * {@link HttpResponseStatus} writes the phrase with the US-ASCII charset, which is not guaranteed to keep
+     * obs-text.
      */
     private static boolean isUnambiguousReasonPhrase(String reasonPhrase) {
         for (int i = 0; i < reasonPhrase.length(); i++) {
@@ -199,6 +200,61 @@ public final class HttpResponseEncoderFuzzer {
             }
         }
         return true;
+    }
+
+    /**
+     * Whether the {@link HttpResponseStatus} constructor accepts the reason phrase. It allows the characters of the
+     * RFC 9112 {@code reason-phrase} ({@code HTAB / SP / VCHAR / obs-text}) and the empty phrase, so it rejects DEL
+     * and all control characters except HTAB. Netty enforces this since 4.2.21.Final (netty/netty#18331), and only
+     * rejected CR and LF before.
+     */
+    private static boolean isValidReasonPhrase(String reasonPhrase) {
+        for (int i = 0; i < reasonPhrase.length(); i++) {
+            char c = reasonPhrase.charAt(i);
+            if (c < 0x20 && c != '\t' || c == 0x7f) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    /**
+     * Create a status with a custom reason phrase, and check that the constructor rejects exactly the invalid
+     * reason phrases.
+     *
+     * @return The status, or {@code null} if the reason phrase is invalid
+     */
+    static HttpResponseStatus newStatus(int code, String reasonPhrase) {
+        boolean valid = isValidReasonPhrase(reasonPhrase);
+        HttpResponseStatus status;
+        try {
+            status = new HttpResponseStatus(code, reasonPhrase);
+        } catch (IllegalArgumentException e) {
+            if (e.getClass() != IllegalArgumentException.class) {
+                throw e;
+            }
+            if (valid) {
+                throw new AssertionError("Valid reason phrase rejected: " + escape(reasonPhrase), e);
+            }
+            return null;
+        }
+        if (!valid) {
+            throw new AssertionError("Invalid reason phrase accepted: " + escape(reasonPhrase));
+        }
+        return status;
+    }
+
+    private static String escape(String s) {
+        StringBuilder builder = new StringBuilder("\"");
+        for (int i = 0; i < s.length(); i++) {
+            char c = s.charAt(i);
+            if (c < 0x20 || c >= 0x7f) {
+                builder.append(String.format("\\u%04x", (int) c));
+            } else {
+                builder.append(c);
+            }
+        }
+        return builder.append('"').toString();
     }
 
     private static boolean allValid(DefaultHttpHeadersFactory factory, List<Map.Entry<String, String>> headers) {
@@ -451,11 +507,10 @@ public final class HttpResponseEncoderFuzzer {
             HttpResponseStatus status = HttpResponseStatus.valueOf(code);
             if (customReasonPhrase) {
                 String reasonPhrase = string(next(segments));
-                // the constructor rejects CR and LF. With validation, also keep the status line unambiguous.
-                boolean valid = validate ? isUnambiguousReasonPhrase(reasonPhrase)
-                    : reasonPhrase.indexOf('\r') == -1 && reasonPhrase.indexOf('\n') == -1;
-                if (valid) {
-                    status = new HttpResponseStatus(code, reasonPhrase);
+                HttpResponseStatus custom = newStatus(code, reasonPhrase);
+                // with validation, also keep the status line unambiguous
+                if (custom != null && (!validate || isUnambiguousReasonPhrase(reasonPhrase))) {
+                    status = custom;
                 }
             }
             List<Map.Entry<String, String>> headers = headers(segments, headerCount,
