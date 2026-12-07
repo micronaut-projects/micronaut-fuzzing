@@ -53,13 +53,15 @@ public class HttpServerUpgradeHandlerFuzzer extends HandlerFuzzerBase {
 
     @Override
     protected void onException(Exception e) {
-        if (e instanceof PrematureChannelClosureException || e instanceof ClosedChannelException) {
+        if (e instanceof PrematureChannelClosureException
+            || e instanceof ClosedChannelException
+            || HttpServerCodecLimits.isMaxPipelineDepthExceeded(e)) {
             return;
         }
         super.onException(e);
     }
 
-    public static void fuzzerTestOneInput(FuzzedDataProvider fuzzedDataProvider) throws Exception {
+    public static void fuzzerTestOneInput(FuzzedDataProvider fuzzedDataProvider) {
         new HttpServerUpgradeHandlerFuzzer().test(fuzzedDataProvider);
     }
 

@@ -26,6 +26,7 @@ import io.netty.handler.HandlerFuzzerBase;
 import io.netty.handler.codec.DecoderException;
 import io.netty.handler.codec.PrematureChannelClosureException;
 import io.netty.handler.codec.http.HttpServerCodec;
+import io.netty.handler.codec.http.HttpServerCodecLimits;
 
 import java.nio.channels.ClosedChannelException;
 
@@ -57,7 +58,15 @@ public class WebSocketServerProtocolHandlerFuzzer extends HandlerFuzzerBase {
         return channel;
     }
 
-    public static void fuzzerTestOneInput(FuzzedDataProvider fuzzedDataProvider) throws Exception {
+    @Override
+    protected void onException(Exception e) {
+        if (HttpServerCodecLimits.isMaxPipelineDepthExceeded(e)) {
+            return;
+        }
+        super.onException(e);
+    }
+
+    public static void fuzzerTestOneInput(FuzzedDataProvider fuzzedDataProvider) {
         new WebSocketServerProtocolHandlerFuzzer().test(fuzzedDataProvider);
     }
 

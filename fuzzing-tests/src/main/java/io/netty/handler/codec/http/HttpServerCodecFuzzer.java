@@ -37,7 +37,15 @@ public class HttpServerCodecFuzzer extends HandlerFuzzerBase {
         return channel;
     }
 
-    public static void fuzzerTestOneInput(FuzzedDataProvider fuzzedDataProvider) throws Exception {
+    @Override
+    protected void onException(Exception e) {
+        if (HttpServerCodecLimits.isMaxPipelineDepthExceeded(e)) {
+            return;
+        }
+        super.onException(e);
+    }
+
+    public static void fuzzerTestOneInput(FuzzedDataProvider fuzzedDataProvider) {
         new HttpServerCodecFuzzer().test(fuzzedDataProvider);
     }
 

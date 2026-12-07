@@ -22,6 +22,7 @@ import io.micronaut.fuzzing.HttpDict;
 import io.micronaut.fuzzing.runner.LocalJazzerRunner;
 import io.netty.handler.HandlerFuzzerBase;
 import io.netty.handler.codec.http.HttpServerCodec;
+import io.netty.handler.codec.http.HttpServerCodecLimits;
 
 
 /**
@@ -40,7 +41,15 @@ public class CorsHandlerFuzzer extends HandlerFuzzerBase {
         return channel;
     }
 
-    public static void fuzzerTestOneInput(FuzzedDataProvider fuzzedDataProvider) throws Exception {
+    @Override
+    protected void onException(Exception e) {
+        if (HttpServerCodecLimits.isMaxPipelineDepthExceeded(e)) {
+            return;
+        }
+        super.onException(e);
+    }
+
+    public static void fuzzerTestOneInput(FuzzedDataProvider fuzzedDataProvider) {
         new CorsHandlerFuzzer().test(fuzzedDataProvider);
     }
 

@@ -16,12 +16,14 @@
 package io.netty.handler.codec.http2;
 
 import com.code_intelligence.jazzer.api.CannedFuzzedDataProvider;
+import io.netty.handler.codec.http.HttpServerCodecLimits;
 import org.junit.jupiter.api.Test;
 
 import java.nio.charset.StandardCharsets;
 import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class CleartextHttp2ServerUpgradeHandlerFuzzerTest {
     private static final String UPGRADE_HEADERS = "Host: x\r\n"
@@ -99,6 +101,25 @@ class CleartextHttp2ServerUpgradeHandlerFuzzerTest {
         // https://github.com/netty/netty/pull/18258
         fuzz("POST / HTTP/1.1\r\nTransfer-Encoding: chunked\r\n" + UPGRADE_HEADERS + "\r\n"
             + "3\r\nabc\r\n0\r\ncookie: a=b;  c=d\r\n\r\n");
+    }
+
+    @Test
+    void ignoresTooManyPipelinedRequests() {
+        // HttpServerCodec rejects more than 128 pipelined requests, and nothing answers plain HTTP/1.1 requests
+        boolean[] ignored = new boolean[1];
+        CleartextHttp2ServerUpgradeHandlerFuzzer fuzzer = new CleartextHttp2ServerUpgradeHandlerFuzzer() {
+            @Override
+            protected void onException(Exception e) {
+                super.onException(e);
+                if (HttpServerCodecLimits.isMaxPipelineDepthExceeded(e)) {
+                    ignored[0] = true;
+                }
+            }
+        };
+        fuzzer.test(CannedFuzzedDataProvider.create(List.<Object>of(
+            bytes("GET / HTTP/1.1\r\nHost: x\r\n\r\n".repeat(129))
+        )));
+        assertTrue(ignored[0]);
     }
 
     @Test
