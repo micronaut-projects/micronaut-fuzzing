@@ -24,6 +24,8 @@ import java.util.List;
 
 import static java.nio.charset.StandardCharsets.ISO_8859_1;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
 
 class HttpResponseEncoderFuzzerTest {
     private static final int CONTENT_LENGTH = 0;
@@ -84,9 +86,55 @@ class HttpResponseEncoderFuzzerTest {
 
     @Test
     void unusualReasonPhraseIsReplacedWithValidation() {
+        // Netty accepts these reason phrases, but the decoder would not read them back unchanged
         new Input(true)
-            .full(HTTP_1_1, 200, " odd\u0001\u00ff ", CONTENT_LENGTH, List.of(), "body", List.of())
+            .full(HTTP_1_1, 200, " odd\u00ff ", CONTENT_LENGTH, List.of(), "body", List.of())
+            .full(HTTP_1_1, 200, "A\u0080", CONTENT_LENGTH, List.of(), "body", List.of())
+            .full(HTTP_1_1, 200, "A ", CONTENT_LENGTH, List.of(), "body", List.of())
+            .run(3);
+    }
+
+    @Test
+    void invalidReasonPhraseIsRejected() {
+        // Netty rejects DEL and all control characters except HTAB. The fuzzer falls back to the default reason
+        // phrase, so the responses still round trip.
+        new Input(false)
+            .full(HTTP_1_1, 200, "A\u0000B", CONTENT_LENGTH, List.of(), "body", List.of())
+            .full(HTTP_1_1, 200, "A\u007fB", CONTENT_LENGTH, List.of(), "body", List.of())
+            .full(HTTP_1_1, 200, "\u001f", CONTENT_LENGTH, List.of(), "body", List.of())
+            .full(HTTP_1_1, 200, "Upgrade\u0001", CONTENT_LENGTH, List.of(), "body", List.of())
+            .run(4);
+    }
+
+    @Test
+    void reasonPhraseRule() {
+        for (char c = 0; c <= 0xff; c++) {
+            String reasonPhrase = "A" + c + "B";
+            boolean expectAccepted = c == '\t' || c >= 0x20 && c != 0x7f;
+            HttpResponseStatus status = HttpResponseEncoderFuzzer.newStatus(200, reasonPhrase);
+            if (expectAccepted) {
+                assertNotNull(status, "rejected " + (int) c);
+                assertEquals(reasonPhrase, status.reasonPhrase());
+            } else {
+                assertNull(status, "accepted " + (int) c);
+            }
+        }
+        assertEquals("", HttpResponseEncoderFuzzer.newStatus(200, "").reasonPhrase());
+    }
+
+    @Test
+    void reasonPhraseWithTab() {
+        new Input(false)
+            .full(HTTP_1_1, 200, "A\tB", CONTENT_LENGTH, List.of(), "body", List.of())
             .run(1);
+    }
+
+    @Test
+    void obsTextReasonPhraseIsAcceptedWithoutValidation() {
+        // accepted, but the status line can't round trip
+        new Input(false)
+            .full(HTTP_1_1, 200, "A\u00ffB", CONTENT_LENGTH, List.of(), "body", List.of())
+            .run(0);
     }
 
     @Test
@@ -110,7 +158,7 @@ class HttpResponseEncoderFuzzerTest {
         new Input(false)
             .full(HTTP_1_1, 200, "Bad\rReason", CONTENT_LENGTH,
                 List.of("X-A\r\nX-B", "\u0000\u00ff\r\n", "", " ", "Content-Length", "-1"), "body", List.of())
-            .streamed(HTTP_1_1, 101, "Upgrade\u0001", CHUNKED, List.of("Sec-WebSocket-Version", "13"),
+            .streamed(HTTP_1_1, 101, "Upgrade\u0080", CHUNKED, List.of("Sec-WebSocket-Version", "13"),
                 List.of(true), List.of("a", "b"), List.of("Trailer:", "\n"))
             .run(0);
     }
