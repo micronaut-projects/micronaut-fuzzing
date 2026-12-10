@@ -91,7 +91,24 @@ public final class Lz4StreamTarget {
     static final int FLAG_CONTENT_SIZE = 1 << 12;
     static final int FRAME_BLOCK_SIZE_SHIFT = 13;
 
+    /**
+     * The budget per input byte without the high compressors.
+     */
     private static final long INPUT_CPU_TIME = 100;
+    /**
+     * Every {@code compress} call of the Java high compressors allocates a new hash table of
+     * 256 KiB, which costs about 17.5µs independent of the level and of the block length. When
+     * every write is flushed as its own block ({@link #FLAG_FLUSH}, for {@link LZ4BlockOutputStream}
+     * only with {@link #FLAG_SYNC_FLUSH}), every write costs one such call per Java encoder. For
+     * 12 KiB of input written in single bytes, a round trip with the high compressors took 51 to
+     * 61 budget units per input byte in total under Jazzer (at any level and with or without
+     * checksums and concatenation), 43 to 47 more than with the fast compressor. Without
+     * instrumentation, it took about as long. OSS-Fuzz reported an input of 12451 bytes that took
+     * 1.8s, 141 units per byte including the fixed base budget, or 101 without it. This is the
+     * additional budget per flushed write, so such an input gets 300 units per byte, and a total
+     * budget of 2.4 times that CPU time.
+     */
+    private static final long HC_FLUSH_CPU_TIME = 200;
     private static final int BLOCK_SEED = 0x9747b28c;
     private static final int BLOCK_MAGIC_LENGTH = 8;
     private static final int BLOCK_HEADER_LENGTH = BLOCK_MAGIC_LENGTH + 13;
@@ -111,7 +128,54 @@ public final class Lz4StreamTarget {
     public static void fuzzerTestOneInput(FuzzedDataProvider provider) {
         Config config = Config.read(provider);
         byte[] data = provider.consumeRemainingAsBytes();
-        Lz4FuzzSupport.runWithCpuLimit(data.length, INPUT_CPU_TIME, () -> run(Lz4FuzzSupport.codecs(), config, data));
+        Lz4FuzzSupport.runWithCpuLimit(data.length, inputCpuTime(config, data.length), () -> run(Lz4FuzzSupport.codecs(), config, data));
+    }
+
+    /**
+     * @param config The configuration
+     * @param length The input length
+     * @return The CPU budget per input byte. The round trip modes with
+     * {@link #FLAG_HIGH_COMPRESSION} get additional budget for the hash chains of the high
+     * compressors (see {@link Lz4FuzzSupport#highCompressorCpuTime(int, int)}), and for the
+     * per-block overhead if every write is flushed (see {@link #HC_FLUSH_CPU_TIME}).
+     */
+    static long inputCpuTime(Config config, int length) {
+        boolean frame = config.mode() == MODE_FRAME_ROUND_TRIP;
+        if (!frame && config.mode() != MODE_BLOCK_ROUND_TRIP || !config.has(FLAG_HIGH_COMPRESSION)) {
+            return INPUT_CPU_TIME;
+        }
+        // LZ4BlockOutputStream compresses blocks of up to blockSize bytes. The frame block size
+        // is at least 64 KiB, which is the largest hash chain. This target compresses the input
+        // only once per encoder, so this leaves more headroom than in Lz4RoundTripTarget: under
+        // Jazzer, we measured about 0.01 units per byte and chain entry at level 17.
+        int maxBlockLength = frame ? length : Math.min(config.blockSize(), length);
+        boolean flushBlocks = config.has(FLAG_FLUSH) && (frame || config.has(FLAG_SYNC_FLUSH));
+        if (flushBlocks) {
+            // every block is at most one write
+            int maxWrite = 1;
+            for (int size : config.chunkSizes()) {
+                maxWrite = Math.max(maxWrite, size);
+            }
+            maxBlockLength = Math.min(maxBlockLength, maxWrite);
+        }
+        long cpuTime = INPUT_CPU_TIME + Lz4FuzzSupport.highCompressorCpuTime(config.level(), maxBlockLength);
+        if (flushBlocks && length > 0) {
+            cpuTime += Math.ceilDiv(HC_FLUSH_CPU_TIME * writeCount(config, length), length);
+        }
+        return cpuTime;
+    }
+
+    /**
+     * @param config The configuration
+     * @param length The input length
+     * @return The number of writes of {@code writeAll} for the input
+     */
+    private static long writeCount(Config config, int length) {
+        long count = 0;
+        for (long pos = 0; pos < length; count++) {
+            pos += Math.max(1, config.chunkSizes()[(int) (count % CHUNK_SIZES)]);
+        }
+        return count;
     }
 
     static void run(List<Codec> codecs, Config config, byte[] data) {
