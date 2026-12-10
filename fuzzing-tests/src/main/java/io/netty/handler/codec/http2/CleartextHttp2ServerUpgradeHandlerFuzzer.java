@@ -25,6 +25,7 @@ import io.netty.handler.HandlerFuzzerBase;
 import io.netty.handler.codec.DecoderException;
 import io.netty.handler.codec.PrematureChannelClosureException;
 import io.netty.handler.codec.http.HttpServerCodec;
+import io.netty.handler.codec.http.HttpServerCodecLimits;
 import io.netty.handler.codec.http.HttpServerUpgradeHandler;
 import io.netty.util.AsciiString;
 
@@ -69,6 +70,7 @@ public class CleartextHttp2ServerUpgradeHandlerFuzzer extends HandlerFuzzerBase 
             || e instanceof Http2FrameStreamException
             || e instanceof PrematureChannelClosureException
             || e instanceof ClosedChannelException
+            || HttpServerCodecLimits.isMaxPipelineDepthExceeded(e)
             || (e instanceof DecoderException && e.getCause() instanceof Http2Exception)
             || isInvalidUpgradeRequestTrailer(e)
             || isInvalidUpgradeRequestCookie(e)) {
@@ -121,7 +123,7 @@ public class CleartextHttp2ServerUpgradeHandlerFuzzer extends HandlerFuzzerBase 
         return false;
     }
 
-    public static void fuzzerTestOneInput(FuzzedDataProvider fuzzedDataProvider) throws Exception {
+    public static void fuzzerTestOneInput(FuzzedDataProvider fuzzedDataProvider) {
         new CleartextHttp2ServerUpgradeHandlerFuzzer().test(fuzzedDataProvider);
     }
 

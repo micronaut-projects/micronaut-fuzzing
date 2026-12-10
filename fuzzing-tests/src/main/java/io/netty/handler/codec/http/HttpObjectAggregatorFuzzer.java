@@ -58,6 +58,14 @@ public class HttpObjectAggregatorFuzzer extends HandlerFuzzerBase {
         return channel;
     }
 
+    @Override
+    protected void onException(Exception e) {
+        if (HttpServerCodecLimits.isMaxPipelineDepthExceeded(e)) {
+            return;
+        }
+        super.onException(e);
+    }
+
     public static void fuzzerTestOneInput(FuzzedDataProvider fuzzedDataProvider) {
         boolean clientCodec = fuzzedDataProvider.consumeBoolean();
         new HttpObjectAggregatorFuzzer(clientCodec).test(fuzzedDataProvider);
