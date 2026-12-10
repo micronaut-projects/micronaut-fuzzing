@@ -16,11 +16,15 @@
 package io.netty.handler.codec.http2;
 
 import com.code_intelligence.jazzer.api.CannedFuzzedDataProvider;
+import io.netty.channel.embedded.EmbeddedChannel;
+import io.netty.util.ReferenceCountUtil;
 import org.junit.jupiter.api.Test;
 
 import java.nio.charset.StandardCharsets;
 import java.util.List;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
 class CleartextHttp2ServerUpgradeHandlerFuzzerTest {
@@ -82,55 +86,62 @@ class CleartextHttp2ServerUpgradeHandlerFuzzerTest {
     }
 
     @Test
-    void ignoresInvalidCookieHeaderInUpgradeRequest() throws Exception {
-        // https://github.com/netty/netty/pull/18258
-        fuzz("GET / HTTP/1.1\r\ncookie: a=b;  c=d\r\n" + UPGRADE_HEADERS + "\r\n");
+    void invalidCookieHeaderInUpgradeRequest() throws Exception {
+        // before netty/netty#18258, HttpConversionUtil.splitValidCookieHeader wrapped the IllegalArgumentException in
+        // an IllegalStateException, which InboundHttpToHttp2Adapter did not turn into a stream error
+        String input = "GET / HTTP/1.1\r\ncookie: a=b;  c=d\r\n" + UPGRADE_HEADERS + "\r\n";
+        fuzz(input);
+        assertUpgradeStreamFails(input);
     }
 
     @Test
-    void ignoresInvalidTeTrailerInUpgradeRequest() throws Exception {
-        // https://github.com/netty/netty/pull/18258
-        fuzz("POST / HTTP/1.1\r\nTransfer-Encoding: chunked\r\n" + UPGRADE_HEADERS + "\r\n"
-            + "3\r\nabc\r\n0\r\nte: a,\"b\r\n\r\n");
+    void invalidTeTrailerInUpgradeRequest() throws Exception {
+        // before netty/netty#18258, InboundHttpToHttp2Adapter did not turn the IllegalArgumentException from the
+        // trailer conversion into a stream error
+        String input = "POST / HTTP/1.1\r\nTransfer-Encoding: chunked\r\n" + UPGRADE_HEADERS + "\r\n"
+            + "3\r\nabc\r\n0\r\nte: a,\"b\r\n\r\n";
+        fuzz(input);
+        assertUpgradeStreamFails(input);
     }
 
     @Test
-    void ignoresInvalidCookieTrailerInUpgradeRequest() throws Exception {
-        // https://github.com/netty/netty/pull/18258
-        fuzz("POST / HTTP/1.1\r\nTransfer-Encoding: chunked\r\n" + UPGRADE_HEADERS + "\r\n"
-            + "3\r\nabc\r\n0\r\ncookie: a=b;  c=d\r\n\r\n");
+    void invalidCookieTrailerInUpgradeRequest() throws Exception {
+        // before netty/netty#18258, the IllegalStateException from the trailer conversion was not turned into a
+        // stream error
+        String input = "POST / HTTP/1.1\r\nTransfer-Encoding: chunked\r\n" + UPGRADE_HEADERS + "\r\n"
+            + "3\r\nabc\r\n0\r\ncookie: a=b;  c=d\r\n\r\n";
+        fuzz(input);
+        assertUpgradeStreamFails(input);
     }
 
-    @Test
-    void reportsSimilarExceptionsFromOtherPlaces() {
-        CleartextHttp2ServerUpgradeHandlerFuzzer fuzzer = new CleartextHttp2ServerUpgradeHandlerFuzzer();
-
-        IllegalArgumentException iae = new IllegalArgumentException();
-        iae.setStackTrace(new StackTraceElement[]{
-            frame(HttpConversionUtil.class, "toHttp2Headers"),
-            frame(HttpToHttp2ConnectionHandler.class, "write")
-        });
-        assertThrows(IllegalArgumentException.class, () -> fuzzer.onException(iae));
-
-        IllegalStateException cookieIse = new IllegalStateException(new IllegalArgumentException());
-        cookieIse.setStackTrace(new StackTraceElement[]{
-            frame(HttpConversionUtil.class, "splitValidCookieHeader"),
-            frame(HttpConversionUtil.class, "toHttp2Headers"),
-            frame(HttpToHttp2ConnectionHandler.class, "write")
-        });
-        assertThrows(IllegalStateException.class, () -> fuzzer.onException(cookieIse));
-
-        IllegalStateException otherIse = new IllegalStateException();
-        otherIse.setStackTrace(new StackTraceElement[]{
-            frame(HttpConversionUtil.class, "splitValidCookieHeader"),
-            frame(HttpConversionUtil.class, "toHttp2Headers"),
-            frame(InboundHttpToHttp2Adapter.class, "handle")
-        });
-        assertThrows(IllegalStateException.class, () -> fuzzer.onException(otherIse));
+    /**
+     * Check that the upgrade stream fails with a stream error, and that no part of the request reaches the
+     * application.
+     */
+    private static void assertUpgradeStreamFails(String input) {
+        byte[] bytes = input.getBytes(StandardCharsets.ISO_8859_1);
+        EmbeddedChannel channel = new CleartextHttp2ServerUpgradeHandlerFuzzer().setUp();
+        try {
+            Http2FrameStreamException e = assertThrows(Http2FrameStreamException.class,
+                () -> channel.writeInbound(channel.alloc().buffer().writeBytes(bytes)));
+            assertEquals(Http2Error.PROTOCOL_ERROR, e.error());
+            assertEquals(1, e.stream().id());
+            for (Object message; (message = channel.readInbound()) != null; ) {
+                ReferenceCountUtil.release(message);
+                assertFalse(message instanceof Http2HeadersFrame || message instanceof Http2DataFrame,
+                    "Unexpected message: " + message);
+            }
+        } finally {
+            closeQuietly(channel);
+        }
     }
 
-    private static StackTraceElement frame(Class<?> cls, String method) {
-        return new StackTraceElement(cls.getName(), method, null, -1);
+    private static void closeQuietly(EmbeddedChannel channel) {
+        try {
+            channel.finishAndReleaseAll();
+        } catch (Exception e) {
+            // keep the original failure
+        }
     }
 
     private static void fuzz(String input) throws Exception {

@@ -78,7 +78,8 @@ class JdkZlibDecompressorFuzzerTest {
         expectSuccess(ZlibWrapper.ZLIB, false, true, split(compressed, 3), PLAIN);
         // a dictionary is required but not configured
         expectFailure(ZlibWrapper.ZLIB, false, false, compressed);
-        // the dictionary ID does not match the configured dictionary
+        // the dictionary ID does not match the configured dictionary. Before netty/netty#17838, this was an
+        // IllegalArgumentException from Inflater.setDictionary instead of a DecompressionException
         byte[] wrongId = compressed.clone();
         wrongId[5] ^= 1;
         expectFailure(ZlibWrapper.ZLIB, false, true, wrongId);

@@ -20,7 +20,6 @@ import com.code_intelligence.jazzer.api.FuzzedDataProvider;
 import io.micronaut.fuzzing.FuzzTarget;
 import io.micronaut.fuzzing.HttpDict;
 import io.micronaut.fuzzing.runner.LocalJazzerRunner;
-import io.netty.handler.codec.DecoderException;
 
 
 /**
@@ -34,14 +33,6 @@ public class Bzip2DecoderFuzzer extends DecompressorFuzzerBase {
         EmbeddedChannel channel = new EmbeddedChannel();
         channel.pipeline().addLast(new Bzip2Decoder());
         return channel;
-    }
-
-    @Override
-    protected void onException(Exception e) {
-        if (e instanceof DecoderException && Bzip2DecompressorComparisonFuzzer.isKnownLegacyBug(e.getCause())) {
-            return;
-        }
-        super.onException(e);
     }
 
     public static void fuzzerTestOneInput(FuzzedDataProvider fuzzedDataProvider) {

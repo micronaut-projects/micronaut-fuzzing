@@ -66,23 +66,7 @@ public class RedisDecoderFuzzer extends HandlerFuzzerBase {
         // also wraps any unexpected exception (NPE, IOOBE, ...) in a RedisCodecException with that cause, so
         // only ignore the validation failures it throws itself, which never have a cause.
         Throwable t = e instanceof DecoderException && e.getCause() instanceof RedisCodecException ? e.getCause() : e;
-        return t instanceof RedisCodecException && (t.getCause() == null || isKnownLineFeedBug(t.getCause()));
-    }
-
-    /**
-     * RedisDecoder.readLine throws an IllegalArgumentException for a line that starts with LF, because it computes a
-     * negative length for the content before the CR. Remove once https://github.com/netty/netty/pull/17793 is released.
-     */
-    private static boolean isKnownLineFeedBug(Throwable cause) {
-        if (!(cause instanceof IllegalArgumentException)) {
-            return false;
-        }
-        for (StackTraceElement element : cause.getStackTrace()) {
-            if (element.getClassName().equals(RedisDecoder.class.getName())) {
-                return element.getMethodName().equals("readLine");
-            }
-        }
-        return false;
+        return t instanceof RedisCodecException && t.getCause() == null;
     }
 
     public static void fuzzerTestOneInput(FuzzedDataProvider fuzzedDataProvider) {

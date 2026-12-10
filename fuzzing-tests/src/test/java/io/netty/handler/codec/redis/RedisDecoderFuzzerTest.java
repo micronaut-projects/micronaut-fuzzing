@@ -62,7 +62,9 @@ class RedisDecoderFuzzerTest {
     }
 
     @Test
-    void ignoresKnownLineFeedWithoutCarriageReturnBug() {
+    void lineFeedWithoutCarriageReturn() {
+        // before netty/netty#17793, RedisDecoder.readLine threw an IllegalArgumentException for a line that starts
+        // with LF
         RedisDecoderFuzzer.fuzzerTestOneInput(CannedFuzzedDataProvider.create(List.of(
             1024,
             false,
