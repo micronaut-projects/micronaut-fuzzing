@@ -247,8 +247,8 @@ tasks.named("check") {
 group = "io.micronaut.fuzzing"
 
 dependencies {
-    ossFuzzJacoco("org.jacoco:org.jacoco.agent:0.8.15:runtime")
-    ossFuzzJacoco("org.jacoco:org.jacoco.cli:0.8.15:nodeps")
+    ossFuzzJacoco("org.jacoco:org.jacoco.agent:0.8.16:runtime")
+    ossFuzzJacoco("org.jacoco:org.jacoco.cli:0.8.16:nodeps")
 
     implementation(mn.micronaut.http.server.netty)
     implementation(mn.netty.contrib.multipart.core)
