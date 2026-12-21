@@ -270,7 +270,7 @@ dependencies {
     runtimeOnly("com.github.luben:zstd-jni:1.5.7-23")
     runtimeOnly("com.jcraft:jzlib:1.1.3")
     implementation("com.ning:compress-lzf:1.2.1")
-    implementation("at.yawk.lz4:lz4-java:1.12.0")
+    implementation("at.yawk.lz4:lz4-java:1.16.0")
     runtimeOnly("org.bouncycastle:bcpkix-jdk18on:1.86")
     implementation("io.netty:netty-codec-haproxy")
     implementation("io.netty:netty-codec-redis")
