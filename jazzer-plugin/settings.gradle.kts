@@ -5,7 +5,7 @@ pluginManagement {
 rootProject.name = "micronaut-jazzer-plugin"
 
 plugins {
-    id("io.micronaut.build.shared.settings") version "8.1.4"
+    id("io.micronaut.build.shared.settings") version "8.1.5"
 }
 
 enableFeaturePreview("TYPESAFE_PROJECT_ACCESSORS")
