@@ -1,5 +1,9 @@
 pluginManagement {
     repositories {
+        maven {
+            name = providers.gradleProperty("mavenCentralMirrorName").get()
+            url = uri(providers.gradleProperty("mavenCentralMirrorUrl").get())
+        }
         gradlePluginPortal()
         mavenCentral()
     }
@@ -11,7 +15,7 @@ pluginManagement {
 
 plugins {
     // note: also update jazzer-plugin/settings.gradle.kts!
-    id("io.micronaut.build.shared.settings") version "8.1.4"
+    id("io.micronaut.build.shared.settings") version "8.3.0"
 }
 
 rootProject.name = "fuzzing-parent"
