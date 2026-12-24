@@ -15,7 +15,7 @@ pluginManagement {
 
 plugins {
     // note: also update jazzer-plugin/settings.gradle.kts!
-    id("io.micronaut.build.shared.settings") version "8.2.10"
+    id("io.micronaut.build.shared.settings") version "8.3.0"
 }
 
 rootProject.name = "fuzzing-parent"
@@ -36,15 +36,5 @@ micronautBuild {
         requiresDevelopmentVersion("micronaut-core", providers.environmentVariable("OSSFUZZ_MICRONAUT_BRANCH").get())
     } else {
         requiresDevelopmentVersion("micronaut-core", "5.3.x")
-    }
-}
-
-dependencyResolutionManagement {
-    repositories {
-        maven {
-            name = providers.gradleProperty("mavenCentralMirrorName").get()
-            url = uri(providers.gradleProperty("mavenCentralMirrorUrl").get())
-        }
-        mavenCentral()
     }
 }
